@@ -81,4 +81,69 @@ static GpsConfig read_config_from_disk() {
     buf[n] = '\0';
     extract_bool(buf, "enabled", &cfg.enabled);
     extract_double(buf, "lat", &cfg.lat);
-    extract_double(buf,
+    extract_double(buf, "lng", &cfg.lng);
+    extract_double(buf, "alt", &cfg.alt);
+    extract_double(buf, "wander", &cfg.wander);
+    return cfg;
+}
+
+static void companion_handler(int fd) {
+    GpsConfig cfg = read_config_from_disk();
+    (void)write(fd, &cfg, sizeof(cfg));
+}
+
+class AbuGpsModule : public zygisk::ModuleBase {
+public:
+    void onLoad(zygisk::Api *api, JNIEnv *env) override {
+        this->api_ = api;
+        this->env_ = env;
+    }
+
+    void preAppSpecialize(zygisk::AppSpecializeArgs *args) override {
+        (void)args;
+        api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
+    }
+
+    void preServerSpecialize(zygisk::ServerSpecializeArgs *args) override {
+        (void)args;
+        GpsConfig cfg{};
+        int fd = api_->connectCompanion();
+        if (fd >= 0) {
+            ssize_t r = read(fd, &cfg, sizeof(cfg));
+            close(fd);
+            if (r == sizeof(cfg)) {
+                cfg_ = cfg;
+                has_cfg_ = true;
+            }
+        }
+    }
+
+    void postServerSpecialize(const zygisk::ServerSpecializeArgs *args) override {
+        (void)args;
+        if (!has_cfg_) {
+            LOGE("Failed to load config from root companion");
+            return;
+        }
+        if (cfg_.hooks_disabled) {
+            LOGE("Bootloop safety: disable_hooks detected, skipping hooks");
+            return;
+        }
+        LOGI("AbuGPS v2.0.0 active in system_server: enabled=%d lat=%.7f lng=%.7f alt=%.1f wander=%.1f",
+             cfg_.enabled, cfg_.lat, cfg_.lng, cfg_.alt, cfg_.wander);
+
+#ifdef HAVE_LSPLANT
+        LOGI("LSPlant engine linked and ready.");
+#else
+        LOGI("Built in bridge mode (add LSPlant/Dobby libs to enable ART hooking).");
+#endif
+    }
+
+private:
+    zygisk::Api *api_ = nullptr;
+    JNIEnv *env_ = nullptr;
+    GpsConfig cfg_{};
+    bool has_cfg_ = false;
+};
+
+REGISTER_ZYGISK_MODULE(AbuGpsModule)
+REGISTER_ZYGISK_COMPANION(companion_handler)
