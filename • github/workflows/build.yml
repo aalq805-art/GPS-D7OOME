@@ -1,0 +1,43 @@
+name: Build AbuGPS Zygisk Module
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r26d
+          add-to-path: true
+
+      - name: Fetch official Zygisk API header
+        run: |
+          curl -sSL "https://raw.githubusercontent.com/topjohnwu/zygisk-module-sample/master/module/jni/zygisk.hpp" -o jni/zygisk.hpp
+          test -s jni/zygisk.hpp
+
+      - name: Build native libraries with ndk-build
+        run: |
+          ndk-build -C jni NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=Android.mk NDK_APPLICATION_MK=Application.mk
+
+      - name: Package flashable ZIP module
+        run: |
+          mkdir -p out_mod/zygisk
+          cp -r module/* out_mod/
+          cp jni/libs/arm64-v8a/libabu_gps_zygisk.so out_mod/zygisk/arm64-v8a.so
+          cp jni/libs/armeabi-v7a/libabu_gps_zygisk.so out_mod/zygisk/armeabi-v7a.so
+          cd out_mod && zip -r ../AbuGPS-Zygisk-Module.zip ./*
+
+      - name: Upload module artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AbuGPS-Zygisk-Module
+          path: AbuGPS-Zygisk-Module.zip
