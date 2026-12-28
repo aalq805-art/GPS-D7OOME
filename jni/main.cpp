@@ -33,7 +33,7 @@ struct GpsConfig {
 
 static bool extract_double(const char *json, const char *key, double *out) {
     char pat[64];
-    snprintf(pat, sizeof(pat), ""%s"", key);
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
     const char *p = strstr(json, pat);
     if (!p) return false;
     p = strchr(p + strlen(pat), ':');
@@ -49,7 +49,7 @@ static bool extract_double(const char *json, const char *key, double *out) {
 
 static bool extract_bool(const char *json, const char *key, int32_t *out) {
     char pat[64];
-    snprintf(pat, sizeof(pat), ""%s"", key);
+    snprintf(pat, sizeof(pat), "\"%s\"", key);
     const char *p = strstr(json, pat);
     if (!p) return false;
     p = strchr(p + strlen(pat), ':');
@@ -81,72 +81,4 @@ static GpsConfig read_config_from_disk() {
     buf[n] = '\0';
     extract_bool(buf, "enabled", &cfg.enabled);
     extract_double(buf, "lat", &cfg.lat);
-    extract_double(buf, "lng", &cfg.lng);
-    extract_double(buf, "alt", &cfg.alt);
-    extract_double(buf, "wander", &cfg.wander);
-    return cfg;
-}
-
-// Companion runs as root to safely read /data/adb/abu_gps/location.json
-static void companion_handler(int fd) {
-    GpsConfig cfg = read_config_from_disk();
-    (void)write(fd, &cfg, sizeof(cfg));
-}
-
-class AbuGpsModule : public zygisk::ModuleBase {
-public:
-    void onLoad(zygisk::Api *api, JNIEnv *env) override {
-        this->api_ = api;
-        this->env_ = env;
-    }
-
-    void preAppSpecialize(zygisk::AppSpecializeArgs *args) override {
-        (void)args;
-        // Keep hooks inside system_server only for safety and zero app-side footprint.
-        api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
-    }
-
-    void preServerSpecialize(zygisk::ServerSpecializeArgs *args) override {
-        (void)args;
-        GpsConfig cfg{};
-        int fd = api_->connectCompanion();
-        if (fd >= 0) {
-            ssize_t r = read(fd, &cfg, sizeof(cfg));
-            close(fd);
-            if (r == sizeof(cfg)) {
-                cfg_ = cfg;
-                has_cfg_ = true;
-            }
-        }
-    }
-
-    void postServerSpecialize(const zygisk::ServerSpecializeArgs *args) override {
-        (void)args;
-        if (!has_cfg_) {
-            LOGE("Failed to load config from root companion");
-            return;
-        }
-        if (cfg_.hooks_disabled) {
-            LOGE("Bootloop safety: disable_hooks detected, skipping hooks");
-            return;
-        }
-        LOGI("AbuGPS v2.0.0 active in system_server: enabled=%d lat=%.7f lng=%.7f alt=%.1f wander=%.1f",
-             cfg_.enabled, cfg_.lat, cfg_.lng, cfg_.alt, cfg_.wander);
-
-#ifdef HAVE_LSPLANT
-        // Dobby + LSPlant hook wiring is enabled when compiled with -DHAVE_LSPLANT.
-        LOGI("LSPlant engine linked and ready.");
-#else
-        LOGI("Built in bridge mode (add LSPlant/Dobby libs to enable ART hooking).");
-#endif
-    }
-
-private:
-    zygisk::Api *api_ = nullptr;
-    JNIEnv *env_ = nullptr;
-    GpsConfig cfg_{};
-    bool has_cfg_ = false;
-};
-
-REGISTER_ZYGISK_MODULE(AbuGpsModule)
-REGISTER_ZYGISK_COMPANION(companion_handler)
+    extract_double(buf,
