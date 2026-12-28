@@ -1,4 +1,4 @@
-name: Build AbuGPS Zygisk Module
+name: Build AbuGPS Zygisk Module v2
 
 on:
   push:
@@ -12,32 +12,51 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
       - name: Setup Android NDK
         uses: nttld/setup-ndk@v1
         id: setup-ndk
         with:
           ndk-version: r26d
-          add-to-path: true
 
-      - name: Fetch official Zygisk API header
+      - name: Download official zygisk.hpp
         run: |
-          curl -sSL "https://raw.githubusercontent.com/topjohnwu/zygisk-module-sample/master/module/jni/zygisk.hpp" -o jni/zygisk.hpp
-          test -s jni/zygisk.hpp
+          curl -sSL https://raw.githubusercontent.com/topjohnwu/zygisk-module-sample/master/module/jni/zygisk.hpp -o jni/zygisk.hpp
 
-      - name: Build native libraries with ndk-build
+      - name: Compile Java GpsHook to classes.dex
         run: |
-          ndk-build -C jni NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=Android.mk NDK_APPLICATION_MK=Application.mk
+          ANDROID_JAR=$(find "$ANDROID_HOME/platforms" -name "android.jar" | sort -V | tail -n 1)
+          D8_BIN=$(find "$ANDROID_HOME/build-tools" -name "d8" | sort -V | tail -n 1)
+          echo "Using android.jar: $ANDROID_JAR"
+          echo "Using d8: $D8_BIN"
+          mkdir -p build_java/classes
+          javac -cp "$ANDROID_JAR" -d build_java/classes java/com/abugps/GpsHook.java
+          "$D8_BIN" --output build_java build_java/classes/com/abugps/*.class
+          ls -la build_java/classes.dex
 
-      - name: Package flashable ZIP module
+      - name: Build native Zygisk libraries
         run: |
-          mkdir -p out_mod/zygisk
-          cp -r module/* out_mod/
-          cp jni/libs/arm64-v8a/libabu_gps_zygisk.so out_mod/zygisk/arm64-v8a.so
-          cp jni/libs/armeabi-v7a/libabu_gps_zygisk.so out_mod/zygisk/armeabi-v7a.so
-          cd out_mod && zip -r ../AbuGPS-Zygisk-Module.zip ./*
+          ${{ steps.setup-ndk.outputs.ndk-path }}/ndk-build -C jni NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=Android.mk NDK_APPLICATION_MK=Application.mk
 
-      - name: Upload module artifact
+      - name: Package AbuGPS-Zygisk-Module-v2.zip
+        run: |
+          mkdir -p out/zygisk
+          cp module/module.prop out/
+          cp module/customize.sh out/
+          cp module/post-fs-data.sh out/
+          cp module/service.sh out/
+          cp build_java/classes.dex out/
+          cp jni/libs/arm64-v8a/libabu_gps_zygisk.so out/zygisk/arm64-v8a.so
+          cp jni/libs/armeabi-v7a/libabu_gps_zygisk.so out/zygisk/armeabi-v7a.so
+          cd out && zip -r ../AbuGPS-Zygisk-Module-v2.zip .
+
+      - name: Upload Module Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: AbuGPS-Zygisk-Module
-          path: AbuGPS-Zygisk-Module.zip
+          name: AbuGPS-Zygisk-Module-v2
+          path: AbuGPS-Zygisk-Module-v2.zip
