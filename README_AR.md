@@ -1,22 +1,15 @@
-# مشروع AbuGPS Zygisk Module (قالب بناء لمدير الروت APatch / KernelSU / Magisk)
+# AbuGPS Zygisk Module v2.0.0
 
-هذا المشروع يجهّز لك **موديول Zygisk** يعمل داخل `system_server` فقط (بدون Xposed)، ويقرأ الإحداثيات بصلاحية الروت عبر **Zygisk Companion** من الملف الثابت:
-`/data/adb/abu_gps/location.json`
-
-## محتويات المشروع
-- `.github/workflows/build.yml`: يبني الموديول تلقائياً على **GitHub Actions** باستخدام Android NDK ويسحب ملف `zygisk.hpp` الرسمي.
-- `jni/main.cpp`: كود C++ للموديول مع **Root Companion** يقرأ `enabled, lat, lng, alt, wander` من `/data/adb/abu_gps/location.json`.
-- `jni/Android.mk` و `jni/Application.mk`: إعدادات بناء `arm64-v8a` و `armeabi-v7a`.
-- `module/`: ملفات تعريف الموديول لـ APatch (`module.prop`, `customize.sh`, `service.sh`).
-- `java/com/abugps/GpsHook.java`: كلاس Java لتعديل كائن `Location` وتطبيق `Wander` ومسح علامة `setMock(false)`.
-
-## خطوات البناء والتثبيت
-1. أنشئ مستودعاً جديداً (Repository) على **GitHub**.
-2. ارفع جميع ملفات هذا المشروع إلى المستودع (بما فيها مجلد `.github`).
-3. ادخل إلى تبويب **Actions** ← اختر **Build AbuGPS Zygisk Module** ← اضغط **Run workflow**.
-4. بعد انتهاء البناء، حمّل **`AbuGPS-Zygisk-Module.zip`** من قسم **Artifacts**.
-5. ثبّت ملف الـ ZIP في **APatch** بعد **Zygisk Next** (أو عبر زر **تثبيت ZIP للروت** داخل **سكربت_جوالات_GPS_v4.py**) ثم أعد تشغيل الجوال.
+## الجديد في الإصدار v2.0.0
+1. **حماية كاملة من الـ Bootloop:**
+   - ملف `post-fs-data.sh`: يعطّل الهوكات تلقائياً (`disable_hooks`) بعد 3 إقلاعات فاشلة.
+   - ملف `service.sh`: يصفر العداد عند نجاح الإقلاع، ويعطّل الهوكات إذا تأخر الإقلاع أكثر من 150 ثانية.
+   - يحذف تلقائياً أي ملف قديم `/data/adb/service.d/gps_mock.sh`.
+2. **ترجمة `GpsHook.java` إلى `classes.dex` تلقائياً داخل GitHub Actions** بتوقيعات دوال `LSPlant` الجاهزة:
+   - `onReturnFalse` (`isMock` / `isFromMockProvider`)
+   - `onGetLatitude` / `onGetLongitude` / `onGetAltitude` / `onGetAccuracy` / `onGetProvider`
+   - وضع التثبيت الصارم الافتراضي (`wanderMeters = 0.0`, `accuracy = 1.0f`).
+3. **متوافق 100% مع سكربت `سكربت_جوالات_AbuGPS_v3.py`** عبر `/data/adb/abu_gps/location.json`.
 
 ## ملاحظة تقنية مهمة
-هذا المشروع يجهّز **البنية الأساسية الكاملة** (Zygisk + Companion IPC + قراءة `/data/adb/abu_gps/location.json` + بناء تلقائي عبر GitHub Actions).
-لتفعيل اعتراض الدوال فعلياً داخل `system_server`، يلزم ربط محرك Hook مثل **LSPlant** في نقطة التكامل داخل `postServerSpecialize` بملف `jni/main.cpp` وتحميل `GpsHook.java` بعد ترجمته إلى `classes.dex`.
+يُبنى هذا الإصدار بسرعة وأمان في GitHub Actions كـ `libabu_gps_zygisk.so` + `classes.dex` جاهزين للاستخدام؛ ولإزالة وسم `mock` داخل `system_server` فعلياً على Android 12–16 يجب ربط ثنائي **`LSPlant` + `Dobby`** (`-DHAVE_LSPLANT`) أو استخدام موديول `DuckMock` المفتوح المصدر بجانب سكربت `سكربت_جوالات_AbuGPS_v3.py`.

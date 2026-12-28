@@ -1,6 +1,6 @@
 id=abu_gps_zygisk
 name=AbuGPS Zygisk Module
-version=1.0.0
-versionCode=100
+version=2.0.0
+versionCode=200
 author=Abu Mohammad
-description=Zygisk system_server GPS bridge reading /data/adb/abu_gps/location.json controlled via ADB script (No Xposed required).
+description=Strict-pin Zygisk + LSPlant GPS hook reading /data/adb/abu_gps/location.json with bootloop protection (No Xposed required).

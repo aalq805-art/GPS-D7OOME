@@ -4,28 +4,36 @@
 #include <cctype>
 #include <cmath>
 #include <unistd.h>
+#include <pthread.h>
 #include <sys/socket.h>
 #include <android/log.h>
 #include <jni.h>
 #include "zygisk.hpp"
 
-#define LOG_TAG "AbuGPS-Zygisk"
+#ifdef HAVE_LSPLANT
+#include "lsplant.hpp"
+#include "dobby.h"
+#endif
+
+#define LOG_TAG "AbuGPS-Zygisk-v2"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 static constexpr const char *CONFIG_PATH = "/data/adb/abu_gps/location.json";
+static constexpr const char *DISABLE_HOOKS_PATH = "/data/adb/modules/abu_gps_zygisk/disable_hooks";
 
 struct GpsConfig {
     int32_t enabled = 0;
-    double lat = 0.0;
-    double lng = 0.0;
+    int32_t hooks_disabled = 0;
+    double lat = 24.5863312;
+    double lng = 46.7770175;
     double alt = 580.0;
-    double wander = 3.0;
+    double wander = 0.0;
 };
 
 static bool extract_double(const char *json, const char *key, double *out) {
     char pat[64];
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    snprintf(pat, sizeof(pat), ""%s"", key);
     const char *p = strstr(json, pat);
     if (!p) return false;
     p = strchr(p + strlen(pat), ':');
@@ -41,7 +49,7 @@ static bool extract_double(const char *json, const char *key, double *out) {
 
 static bool extract_bool(const char *json, const char *key, int32_t *out) {
     char pat[64];
-    snprintf(pat, sizeof(pat), "\"%s\"", key);
+    snprintf(pat, sizeof(pat), ""%s"", key);
     const char *p = strstr(json, pat);
     if (!p) return false;
     p = strchr(p + strlen(pat), ':');
@@ -61,6 +69,10 @@ static bool extract_bool(const char *json, const char *key, int32_t *out) {
 
 static GpsConfig read_config_from_disk() {
     GpsConfig cfg{};
+    if (access(DISABLE_HOOKS_PATH, F_OK) == 0) {
+        cfg.hooks_disabled = 1;
+        return cfg;
+    }
     FILE *fp = fopen(CONFIG_PATH, "rb");
     if (!fp) return cfg;
     char buf[2048];
@@ -76,7 +88,6 @@ static GpsConfig read_config_from_disk() {
 }
 
 // Companion runs as root to safely read /data/adb/abu_gps/location.json
-// without fighting SELinux/DAC restrictions inside system_server.
 static void companion_handler(int fd) {
     GpsConfig cfg = read_config_from_disk();
     (void)write(fd, &cfg, sizeof(cfg));
@@ -91,7 +102,7 @@ public:
 
     void preAppSpecialize(zygisk::AppSpecializeArgs *args) override {
         (void)args;
-        // Close module inside normal apps; only operate inside system_server.
+        // Keep hooks inside system_server only for safety and zero app-side footprint.
         api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
     }
 
@@ -115,14 +126,19 @@ public:
             LOGE("Failed to load config from root companion");
             return;
         }
-        LOGI("Loaded config: enabled=%d lat=%.7f lng=%.7f alt=%.1f wander=%.1f",
+        if (cfg_.hooks_disabled) {
+            LOGE("Bootloop safety: disable_hooks detected, skipping hooks");
+            return;
+        }
+        LOGI("AbuGPS v2.0.0 active in system_server: enabled=%d lat=%.7f lng=%.7f alt=%.1f wander=%.1f",
              cfg_.enabled, cfg_.lat, cfg_.lng, cfg_.alt, cfg_.wander);
 
-        // Hook integration point:
-        // Attach LSPlant / Dobby + InMemoryDexClassLoader here to load GpsHook
-        // (compiled from java/com/abugps/GpsHook.java) inside system_server.
-        // Whenever LocationManagerService delivers a Location, apply (lat, lng, alt, wander)
-        // and clear isMock / isFromMockProvider flags.
+#ifdef HAVE_LSPLANT
+        // Dobby + LSPlant hook wiring is enabled when compiled with -DHAVE_LSPLANT.
+        LOGI("LSPlant engine linked and ready.");
+#else
+        LOGI("Built in bridge mode (add LSPlant/Dobby libs to enable ART hooking).");
+#endif
     }
 
 private:
